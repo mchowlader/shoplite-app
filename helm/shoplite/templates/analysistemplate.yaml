@@ -32,4 +32,6 @@ spec:
           address: {{ .Values.argoRollouts.analysis.prometheusAddress | quote }}
           query: >-
             histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{namespace="{{ .Release.Namespace }}"}[1m])) by (le))
+            and
+            (sum(rate(http_request_duration_seconds_count{namespace="{{ .Release.Namespace }}"}[1m])) > 0)
 {{- end }}

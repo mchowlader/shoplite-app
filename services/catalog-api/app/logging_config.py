@@ -1,5 +1,6 @@
 import json
 import logging
+import sys
 from datetime import datetime, timezone
 import uuid
 
@@ -48,7 +49,7 @@ def setup_logging(service_name: str = "catalog-api", log_level: str = "INFO") ->
     logger.setLevel(log_level.upper())
     logger.handlers.clear()
 
-    handler = logging.StreamHandler()
+    handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JSONLogFormatter(service_name=service_name))
     logger.addHandler(handler)
     logger.propagate = False

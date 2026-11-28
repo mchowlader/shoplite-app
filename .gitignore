@@ -35,6 +35,8 @@ terraform/*.tfstate.*
 terraform/terraform.tfvars
 terraform/backend.hcl
 terraform/plan.txt
+terraform/tfplan
+terraform/*.tfplan
 ansible/kubeconfig
 
 # OS & Editor Files

@@ -1,0 +1,121 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alertmanager-webhook-receiver
+  namespace: monitoring
+  labels:
+    app: alertmanager-webhook-receiver
+    app.kubernetes.io/part-of: shoplite
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: alertmanager-webhook-receiver
+  template:
+    metadata:
+      labels:
+        app: alertmanager-webhook-receiver
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+      containers:
+        - name: webhook-receiver
+          image: python:3.11-alpine
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+          ports:
+            - name: http
+              containerPort: 5001
+              protocol: TCP
+          env:
+            - name: EXTERNAL_WEBHOOK_URL
+              valueFrom:
+                secretKeyRef:
+                  name: alertmanager-external-webhook
+                  key: url
+                  optional: true
+          command:
+            - python3
+            - -u
+            - -c
+            - |
+              import json, os, urllib.request
+              from http.server import BaseHTTPRequestHandler, HTTPServer
+
+              EXT_URL = os.getenv("EXTERNAL_WEBHOOK_URL", "").strip()
+
+              class Handler(BaseHTTPRequestHandler):
+                  def do_GET(self):
+                      self.send_response(200)
+                      self.end_headers()
+                      self.wfile.write(b"ok")
+
+                  def do_POST(self):
+                      length = int(self.headers.get("Content-Length", "0"))
+                      raw = self.rfile.read(length)
+                      try:
+                          payload = json.loads(raw.decode("utf-8"))
+                      except Exception:
+                          payload = {"raw": raw.decode("utf-8", errors="replace")}
+                      print(json.dumps({"event": "alertmanager_webhook", "payload": payload}), flush=True)
+                      if EXT_URL:
+                          try:
+                              alerts = payload.get("alerts", [])
+                              lines = [
+                                  f"[{a.get('status', 'firing').upper()}] {a.get('labels', {}).get('alertname', 'Alert')} "
+                                  f"({a.get('labels', {}).get('severity', 'info')}): {a.get('annotations', {}).get('summary', '')}"
+                                  for a in alerts
+                              ] or ["Alertmanager webhook received"]
+                              fwd = json.dumps({"text": "\n".join(lines), "content": "\n".join(lines)}).encode("utf-8")
+                              req = urllib.request.Request(EXT_URL, data=fwd, headers={"Content-Type": "application/json"}, method="POST")
+                              urllib.request.urlopen(req, timeout=5).read()
+                          except Exception as exc:
+                              print(json.dumps({"event": "external_forward_error", "error": str(exc)}), flush=True)
+                      self.send_response(200)
+                      self.end_headers()
+                      self.wfile.write(b'{"status":"received"}')
+
+                  def log_message(self, format, *args):
+                      return
+
+              HTTPServer(("0.0.0.0", 5001), Handler).serve_forever()
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alertmanager-webhook-receiver
+  namespace: monitoring
+  labels:
+    app: alertmanager-webhook-receiver
+    app.kubernetes.io/part-of: shoplite
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 5001
+      targetPort: http
+      protocol: TCP
+  selector:
+    app: alertmanager-webhook-receiver

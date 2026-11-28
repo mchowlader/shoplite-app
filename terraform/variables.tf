@@ -93,3 +93,21 @@ variable "alert_email" {
   type        = string
   default     = "admin@example.com"
 }
+
+variable "enable_github_oidc" {
+  description = "Provision GitHub Actions OIDC provider and least-privilege IAM Role for ECR push and PR plan"
+  type        = bool
+  default     = false
+}
+
+variable "existing_github_oidc_provider_arn" {
+  description = "Optional existing GitHub OIDC provider ARN in AWS account to reuse instead of creating a new one"
+  type        = string
+  default     = ""
+}
+
+variable "github_repository" {
+  description = "GitHub repository allowed to assume the OIDC IAM role (owner/repo)"
+  type        = string
+  default     = "mchowlader/shoplite-app"
+}

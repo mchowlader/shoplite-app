@@ -39,9 +39,24 @@ chmod 700 "${BACKUP_DIR}"
 if command -v docker &>/dev/null && docker ps --format '{{.Names}}' 2>/dev/null | grep -q "^${CONTAINER_NAME}$"; then
     echo "[INFO] Dumping PostgreSQL from Docker container '${CONTAINER_NAME}'..."
     docker exec "${CONTAINER_NAME}" pg_dump -U "${DB_USER}" "${DB_NAME}" | gzip -9 > "${TARGET}"
-elif command -v kubectl &>/dev/null && [ -f /etc/kubernetes/admin.conf ] && KUBECONFIG=/etc/kubernetes/admin.conf kubectl get "${K8S_STATEFULSET}" -n "${K8S_NAMESPACE}" &>/dev/null; then
-    echo "[INFO] Dumping PostgreSQL from Kubernetes ${K8S_STATEFULSET} in namespace '${K8S_NAMESPACE}'..."
-    KUBECONFIG=/etc/kubernetes/admin.conf kubectl exec -n "${K8S_NAMESPACE}" "${K8S_STATEFULSET}" -- pg_dump -U "${K8S_DB_USER}" "${DB_NAME}" | gzip -9 > "${TARGET}"
+elif command -v kubectl &>/dev/null && [ -f /etc/kubernetes/admin.conf ]; then
+    FOUND_NS=""
+    for ns in "${K8S_NAMESPACE}" "shoplite" "shoplite-dev"; do
+        if KUBECONFIG=/etc/kubernetes/admin.conf kubectl get "${K8S_STATEFULSET}" -n "${ns}" &>/dev/null; then
+            FOUND_NS="${ns}"
+            break
+        fi
+    done
+    if [ -n "${FOUND_NS}" ]; then
+        echo "[INFO] Dumping PostgreSQL from Kubernetes ${K8S_STATEFULSET} in namespace '${FOUND_NS}'..."
+        KUBECONFIG=/etc/kubernetes/admin.conf kubectl exec -n "${FOUND_NS}" "${K8S_STATEFULSET}" -- pg_dump -U "${K8S_DB_USER}" "${DB_NAME}" | gzip -9 > "${TARGET}"
+    else
+        echo "[ERROR] No running ShopLite PostgreSQL StatefulSet found in namespaces '${K8S_NAMESPACE}', 'shoplite', or 'shoplite-dev'." >&2
+        exit 1
+    fi
+elif [ -f /etc/kubernetes/kubelet.conf ] && [ ! -f /etc/kubernetes/admin.conf ]; then
+    echo "[INFO] Running on Kubernetes worker node without admin kubeconfig; backups execute on control-plane/Docker host."
+    exit 0
 else
     echo "[ERROR] No running ShopLite PostgreSQL target found (neither Docker '${CONTAINER_NAME}' nor K8s '${K8S_STATEFULSET}')." >&2
     exit 1

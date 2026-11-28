@@ -1,8 +1,8 @@
 # 📘 Incident Runbook: SLO Error Budget Burn Rate
 
-**Alert Names:** `ErrorBudgetBurnRateCritical1h`, `ErrorBudgetBurnRateCritical6h`, `ErrorBudgetBurnRateWarning3d`  
-**Service:** `shoplite-backend` (Catalog API)  
-**Target SLO:** 99.5% Availability over 30 days rolling period (Error Budget: 0.5% = 0.005)  
+**Alert Names:** `ErrorBudgetBurnRateCritical1h`, `ErrorBudgetBurnRateCritical6h`, `LatencySLOBurnRateCritical`  
+**Service:** `shoplite-backend` (Catalog API) — `POST /orders`  
+**Target SLO:** 99.0% Availability & < 500ms Latency over 30 days rolling period (Error Budget: 1.0% = 0.01)  
 **Standard:** Google SRE Handbook Chapter 5 (Alerting on SLOs)
 
 ---
@@ -14,7 +14,7 @@ Unlike naive point-in-time threshold alerts (e.g. `5xx > 1%`) which generate hig
 |---|---|---|---|---|---|
 | `ErrorBudgetBurnRateCritical1h` | **14.4x** | 1 Hour | 5 Minutes | 2% in 1 hour | Immediate Pager (Page On-Call) |
 | `ErrorBudgetBurnRateCritical6h` | **6.0x** | 6 Hours | 30 Minutes | 5% in 6 hours | Immediate Pager (Page On-Call) |
-| `ErrorBudgetBurnRateWarning3d` | **1.0x** | 3 Days | 6 Hours | 10% in 3 days | High-Priority Ticket (Business Hours) |
+| `LatencySLOBurnRateCritical` | **14.4x** | 1 Hour | 5 Minutes | 2% in 1 hour (`> 500ms`) | Immediate Pager (Page On-Call) |
 
 ---
 
@@ -23,11 +23,11 @@ Unlike naive point-in-time threshold alerts (e.g. `5xx > 1%`) which generate hig
 ### Step 1: Confirm Active Burn Rate & Impact
 Check the current burn rate and request rate in Prometheus / Grafana:
 ```promql
-# Current Error Rate (%) over 5m
-(sum(rate(http_requests_total{status=~"5..", app="shoplite"}[5m])) / sum(rate(http_requests_total{app="shoplite"}[5m]))) * 100
+# Current Error Rate (%) on POST /orders over 5m
+(sum(rate(http_requests_total{route="/orders", status=~"5.."}[5m])) / sum(rate(http_requests_total{route="/orders"}[5m]))) * 100
 
-# Burn Rate Factor (Relative to 0.5% budget)
-(sum(rate(http_requests_total{status=~"5..", app="shoplite"}[1h])) / sum(rate(http_requests_total{app="shoplite"}[1h]))) / 0.005
+# Burn Rate Factor (Relative to 1.0% error budget)
+(sum(rate(http_requests_total{route="/orders", status=~"5.."}[1h])) / sum(rate(http_requests_total{route="/orders"}[1h]))) / 0.01
 ```
 
 ### Step 2: Correlate with Recent Deployments (Argo Rollouts)

@@ -7,8 +7,8 @@ services:
       POSTGRES_USER: ${DB_USER:-postgres}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres123}
       POSTGRES_DB: ${DB_NAME:-shoplite_db}
-    ports:
-      - "5432:5432"
+    expose:
+      - "5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     networks:
@@ -23,8 +23,8 @@ services:
     image: redis:7-alpine
     container_name: shoplite-redis
     restart: unless-stopped
-    ports:
-      - "6379:6379"
+    expose:
+      - "6379"
     volumes:
       - redis_data:/data
     networks:
@@ -100,7 +100,7 @@ services:
     container_name: shoplite-web
     restart: unless-stopped
     ports:
-      - "80:8080"
+      - "${WEB_PORT:-80}:8080"
     networks:
       - shoplite_network
     depends_on:

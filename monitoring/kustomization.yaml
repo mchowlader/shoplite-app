@@ -6,6 +6,7 @@ namespace: monitoring
 resources:
   - prometheus/servicemonitors.yaml
   - alert-rules/alerts.yaml
+  - alertmanager/webhook-receiver.yaml
   - grafana/grafana-ingress.yaml
 
 generatorOptions:

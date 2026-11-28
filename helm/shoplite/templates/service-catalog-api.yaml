@@ -5,7 +5,7 @@ metadata:
   name: catalog-api
   labels:
     {{- include "shoplite.labels" . | nindent 4 }}
-    app.kubernetes.io/component: backend
+    app.kubernetes.io/component: backend-alias
 spec:
   type: {{ .Values.backend.service.type }}
   ports:
