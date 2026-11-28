@@ -37,6 +37,8 @@ spec:
         - pause: { duration: 2m }
   template:
     metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
       labels:
         {{- include "shoplite.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: backend
