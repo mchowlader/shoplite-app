@@ -17,6 +17,9 @@ resource "aws_iam_openid_connect_provider" "github_actions" {
 }
 
 locals {
+  github_owner     = split("/", var.github_repository)[0]
+  github_repo_name = split("/", var.github_repository)[1]
+
   github_oidc_provider_arn = var.enable_github_oidc ? (
     var.existing_github_oidc_provider_arn != ""
     ? var.existing_github_oidc_provider_arn
@@ -42,7 +45,10 @@ resource "aws_iam_role" "github_actions" {
             "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
           }
           StringLike = {
-            "token.actions.githubusercontent.com:sub" = "repo:${var.github_repository}:*"
+            "token.actions.githubusercontent.com:sub" = [
+              "repo:${local.github_owner}/${local.github_repo_name}:*",
+              "repo:${local.github_owner}@*/${local.github_repo_name}@*:*"
+            ]
           }
         }
       }
