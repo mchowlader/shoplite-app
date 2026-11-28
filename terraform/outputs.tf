@@ -57,3 +57,8 @@ output "ecr_repository_urls" {
   description = "ECR Repository URLs for docker push"
   value       = module.ecr.repository_urls
 }
+
+output "github_actions_role_arn" {
+  description = "IAM Role ARN for GitHub Actions OIDC (set as repository secret AWS_ROLE_ARN)"
+  value       = var.enable_github_oidc ? aws_iam_role.github_actions[0].arn : null
+}

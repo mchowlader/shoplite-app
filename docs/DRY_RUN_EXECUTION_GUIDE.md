@@ -35,11 +35,11 @@ Never generate Access Keys on the AWS Root User (`root`), and never run day-to-d
 
 ### 2.2 Configure GitHub Repository Secrets (`shoplite-app`)
 Open `https://github.com/mchowlader/shoplite-app/settings/secrets/actions`:
-- `AWS_ACCESS_KEY_ID`: `<AKIA...>`
-- `AWS_SECRET_ACCESS_KEY`: `<secret>`
-- `GITOPS_PAT`: GitHub Personal Access Token with `Contents: Read and Write` scope on `mchowlader/shoplite-gitops`.
-- **`AWS_SESSION_TOKEN`:** Delete or leave unset if present (personal IAM user keys do not use temporary STS session tokens; only Poridhi sandbox `ASIA...` keys use it).
-- *(Optional Exam Rubric OIDC)*: If you create a GitHub OIDC IAM Role in personal AWS later, set `AWS_ROLE_ARN` instead of static access keys.
+- **Recommended (Q7.1a Keyless OIDC):** Enable `enable_github_oidc = true` in `terraform/terraform.tfvars`, run `terraform apply`, and set:
+  - `AWS_ROLE_ARN`: `<output github_actions_role_arn>` (`arn:aws:iam::<ACCOUNT_ID>:role/shoplite-github-actions-role-dev`)
+  - `GITOPS_PAT`: GitHub Personal Access Token with `Contents: Read and Write` scope on `mchowlader/shoplite-gitops`.
+  - Delete `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` when using OIDC so static keys are not needed.
+- *(Fallback if OIDC is restricted in sandbox)*: Set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN` (only for temporary STS `ASIA...` keys) instead of `AWS_ROLE_ARN`.
 
 > **Security Standard After Dry Run:** Once testing finishes and `cleanup-backend.sh` reports zero resources, go to **IAM → Users → `shoplite-devops` → Security credentials** and **Deactivate/Delete** the `AKIA...` access key (or delete the temporary test user).
 
@@ -105,35 +105,54 @@ make down
 ```
 *(Expected: `ALL SMOKE TESTS PASSED`, matching `trace_id` across `catalog-api` and `order-worker`, containers removed cleanly.)*
 
-### Step 2: Push Uncommitted Changes & Run CI/CD Pipeline (Q7 Automation)
-Ensure your local changes in both `shoplite-app` and `shoplite-gitops` are committed and pushed to GitHub (`main`).
-- Pushing to `shoplite-app` `main` (or clicking **Actions → ShopLite CI/CD Pipeline → Run workflow**) builds `web`, `catalog-api`, and `order-worker`, runs `pytest` + `hadolint` + `trivy` (`CRITICAL`), pushes to your personal AWS ECR, and commits the new ECR repository URLs + short SHA tag into `shoplite-gitops/envs/dev/values.yaml` (and ECR repository URLs into `envs/prod/values.yaml`).
-- **Wait until the GitHub Actions workflow completes green before Step 4.**
-
-> **Note:** On a brand-new personal AWS account, run Step 3 (`terraform apply`) **before** manually running Step 2's workflow, so the 3 ECR repositories already exist when GitHub Actions pushes images!
-
-### Step 3: Provision AWS Infrastructure (Terraform — Pure SSM Mode)
+### Step 2: Provision AWS Infrastructure & OIDC Role (Terraform — Pure SSM Mode)
 ```bash
 cd "/mnt/d/MCH/DevOps/DevOpsPractices/Final Capstone Assessment/shoplite-app/terraform"
-cp -n terraform.tfvars.example terraform.tfvars   # Optional: set alert_email
+cp -n terraform.tfvars.example terraform.tfvars   # Set alert_email & enable_github_oidc = true
 
 ./bootstrap-backend.sh
 terraform init -backend-config=backend.hcl -reconfigure
-terraform apply -auto-approve
+terraform plan -out=tfplan
+terraform apply tfplan
 ```
 **What happens automatically (Pure SSM default `enable_ssh_bastion=false`):**
 - Control plane and both workers boot inside **private subnets** with **zero public IPs** and **no Port 22 open**.
-- Terraform provisions the ALB, 3 ECR repositories, two 10 GB `gp3` worker EBS volumes, an ephemeral S3 SSM staging bucket (`force_destroy = true`), and generates `../ansible/inventory/hosts.ini` configured for `amazon.aws.aws_ssm`.
+- Terraform provisions the ALB, 3 ECR repositories, two 10 GB `gp3` worker EBS volumes, an ephemeral S3 SSM staging bucket (`force_destroy = true`), GitHub Actions OIDC IAM Role (`github_actions_role_arn`), and generates `../ansible/inventory/hosts.ini` configured for `amazon.aws.aws_ssm`.
 
-*(Sandbox fallback only: if an environment blocks SSM endpoints, create `shoplite-key.pem` and run `terraform apply -var="enable_ssh_bastion=true" -auto-approve`.)*
+*(Sandbox fallback only: if an environment blocks SSM endpoints, create `shoplite-key.pem`, run `terraform plan -var="enable_ssh_bastion=true" -out=tfplan && terraform apply tfplan`.)*
 
-### Step 4: Bootstrap OS, Q3 Hardening, Kubernetes, Ingress & ArgoCD (One Command over SSM)
+### Step 3: Enable Keyless OIDC, Run PR Pipeline & Merge to `main` (Q7 Automation)
+1. Configure GitHub Secrets on `mchowlader/shoplite-app` (replace temporary static IAM keys with OIDC Role ARN, and keep `GITOPS_PAT` for cross-repo pushes):
+   ```bash
+   ROLE_ARN=$(terraform -chdir="/mnt/d/MCH/DevOps/DevOpsPractices/Final Capstone Assessment/shoplite-app/terraform" output -raw github_actions_role_arn)
+   gh -R mchowlader/shoplite-app secret set AWS_ROLE_ARN --body "$ROLE_ARN"
+   gh -R mchowlader/shoplite-app secret delete AWS_ACCESS_KEY_ID || true
+   gh -R mchowlader/shoplite-app secret delete AWS_SECRET_ACCESS_KEY || true
+   ```
+   *(Note: Keep `GITOPS_PAT` in `shoplite-app` Secrets for `gitops-bump`. ArgoCD pulls both public GitHub repos via HTTPS with no PAT needed, and Ansible generates `shoplite-db-secret` directly in Kubernetes out-of-band so `DB_PASSWORD` in GitHub Secrets is unnecessary.)*
+2. Push `shoplite-gitops` updates to `main`, then push `shoplite-app` changes to `dev` and open a Pull Request targeting `main`:
+   - **PR (`dev` → `main`):** Triggers `lint-and-test`, Docker build + Trivy scan, and read-only `terraform-plan` comment on the PR (Q7.1b).
+   - **Merge PR to `main`:** Triggers Q7.1(a) via keyless OIDC (`AWS_ROLE_ARN`), pushes `sha-<7-char>` images to ECR, and updates `shoplite-gitops` (`envs/dev/values.yaml` and `envs/prod/values.yaml`).
+- **Wait until the GitHub Actions `main` workflow completes green before Step 4.**
+
+### Step 4: Bootstrap OS, Q3 Hardening, Kubernetes, Ingress & ArgoCD (Standard `ansible-playbook` over SSM)
+Verify all 3 private EC2 nodes report `Online` in AWS SSM, run syntax/diff checks, and execute `site.yml`:
 ```bash
 cd "/mnt/d/MCH/DevOps/DevOpsPractices/Final Capstone Assessment/shoplite-app/ansible"
-./run-ansible.sh all
+
+# 1. Confirm SSM registration on all 3 nodes (wait ~60s after terraform apply if needed)
+aws ssm describe-instance-information --region ap-southeast-1 \
+  --query "InstanceInformationList[].[InstanceId,PingStatus]" --output table
+
+# 2. Standard syntax & dry-run check before applying
+ansible-playbook -i inventory/hosts.ini site.yml --syntax-check
+ansible-playbook -i inventory/hosts.ini playbook.yml --check --diff
+
+# 3. Apply full cluster configuration & Kubernetes bootstrap
+ansible-playbook -i inventory/hosts.ini site.yml
 ```
-- `run-ansible.sh` automatically waits until all 3 EC2 nodes register `Online` in AWS SSM, then runs `site.yml` (`playbook.yml` + `cluster-init.yml`) over AWS SSM—zero manual SSH required.
-- Automatically configures `deploy`/`ops`, `setfacl`, `sshd`, UFW, `shoplite-backup.timer`, `containerd`, `kubelet` ECR credential provider, `kubeadm`, Calico CNI, 10 GB EBS mounts (`/var/lib/shoplite-storage`), `ingress-nginx` DaemonSet, `local-path` StorageClass, `shoplite-db-secret` (out-of-band), ArgoCD, Argo Rollouts, and bootstraps the ArgoCD App-of-Apps (`root-app.yaml`) from `shoplite-gitops`.
+- `site.yml` (`playbook.yml` + `cluster-init.yml`) runs over AWS SSM—zero manual SSH required.
+- Automatically configures `deploy`/`ops`, `setfacl`, `sshd`, UFW, `shoplite-backup.timer`, `containerd`, `kubelet` ECR credential provider, `kubeadm`, Calico CNI, `metrics-server`, 10 GB EBS mounts (`/var/lib/shoplite-storage`), `ingress-nginx` DaemonSet, `local-path` StorageClass, `shoplite-db-secret` (out-of-band), ArgoCD, Argo Rollouts, and bootstraps the ArgoCD App-of-Apps (`root-app.yaml`) from `shoplite-gitops`.
 
 ### Step 5: Verify Declarative ArgoCD Sync & Live Endpoints via SSM
 ArgoCD automatically deploys `shoplite-dev`, `kube-prometheus-stack`, `loki`, `promtail`, `tempo`, and `monitoring-config` directly from Git (no Control-Plane `git clone` or bash deploy scripts needed). Open an AWS SSM session on Control Plane to check pod/sync status and print the ArgoCD initial admin password:
@@ -171,7 +190,7 @@ kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.pas
    - Change the title in `services/web/index.html`, push to `shoplite-app` `main`, wait for CI to bump `shoplite-gitops/envs/dev/values.yaml`, then refresh `http://<ALB-DNS>/` (auto-synced by ArgoCD without running `kubectl apply`).
    - Run `kubectl scale deployment -n shoplite-dev shoplite-frontend --replicas=3` and watch ArgoCD revert it back to `1`.
 4. **Q8 Chaos & RCA (`prod` namespace `shoplite`):**
-   - Delete or disable `shoplite-dev` Ingress (`kubectl delete application shoplite-dev -n argocd`), sync `shoplite-prod` from ArgoCD UI/CLI so `shoplite` namespace serves `http://<ALB-DNS>/`.
+   - Switch ALB Ingress declaratively via GitOps commit: set `ingress.enabled: false` in `shoplite-gitops/envs/dev/values.yaml` and `ingress.enabled: true` in `shoplite-gitops/envs/prod/values.yaml`, then sync `shoplite-prod` from ArgoCD UI/CLI so `shoplite` namespace serves `http://<ALB-DNS>/`.
    - Enable one chaos flag in `shoplite-gitops/envs/prod/values.yaml` (`latencyMs: "2000"`, `errorRate: "0.2"`, `memoryLeak: "true"`, or `slowDb: "true"`), run load (`python3 ~/shoplite-app/scripts/load-test.py --url http://<ALB-DNS> --rps 25 --duration 900`), trace exclusively in Grafana → Loki → Tempo, revert commit, and update `docs/RCA-INCIDENT-REPORT.md`.
 
 ---
@@ -183,8 +202,9 @@ Exit the Control Plane SSM session (`exit` twice back to WSL2 `mithun@PTSL-Mithu
 ```bash
 cd "/mnt/d/MCH/DevOps/DevOpsPractices/Final Capstone Assessment/shoplite-app/terraform"
 
-# 1. Destroy VPC, EC2, EBS volumes, ALB, NAT Gateway, EIP, ECR repos, SSM S3 bucket & Budget
-terraform destroy -auto-approve
+# 1. Review destroy plan and destroy VPC, EC2, EBS volumes, ALB, NAT Gateway, EIP, ECR repos, SSM S3 bucket, OIDC & Budget
+terraform plan -destroy -out=destroy.tfplan
+terraform apply destroy.tfplan
 
 # 2. Delete S3 remote state bucket (all versions), DynamoDB lock table, optional SSH key & verify 0 resources
 ./cleanup-backend.sh --delete-key --yes

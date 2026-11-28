@@ -64,14 +64,14 @@ spec:
             description: "Filesystem {{ $labels.mountpoint }} on {{ $labels.instance }} exceeded 85% usage ({{ $value | printf \"%.2f\" }}%)."
             runbook_url: "https://github.com/mchowlader/shoplite-app/blob/main/monitoring/runbooks/node-disk-filling.md"
 
-    # Bonus 4: SLO Multi-Window Multi-Burn-Rate Alerts for POST /orders
+    # Bonus 4: SLO Multi-Window Multi-Burn-Rate Alerts for POST /orders (99% Availability & <500ms Latency)
     - name: shoplite-slo-burn-rate-alerts
       rules:
         - alert: ErrorBudgetBurnRateCritical1h
           expr: >-
-            (sum(rate(http_requests_total{route="/orders",status=~"5.."}[1h])) / sum(rate(http_requests_total{route="/orders"}[1h])) > (14.4 * 0.01))
+            (sum(rate(http_requests_total{method="POST",route="/orders",status=~"5.."}[1h])) / sum(rate(http_requests_total{method="POST",route="/orders"}[1h])) > (14.4 * 0.01))
             and
-            (sum(rate(http_requests_total{route="/orders",status=~"5.."}[5m])) / sum(rate(http_requests_total{route="/orders"}[5m])) > (14.4 * 0.01))
+            (sum(rate(http_requests_total{method="POST",route="/orders",status=~"5.."}[5m])) / sum(rate(http_requests_total{method="POST",route="/orders"}[5m])) > (14.4 * 0.01))
           for: 2m
           labels:
             severity: Critical
@@ -80,14 +80,14 @@ spec:
             app: shoplite
           annotations:
             summary: "Rapid POST /orders Error Budget Burn (14.4x)"
-            description: "POST /orders 99% SLO error budget burning at 14.4x over 1h and 5m."
+            description: "POST /orders 99% availability SLO error budget burning at 14.4x over 1h and 5m."
             runbook_url: "https://github.com/mchowlader/shoplite-app/blob/main/monitoring/runbooks/slo-burn-rate.md"
 
         - alert: ErrorBudgetBurnRateCritical6h
           expr: >-
-            (sum(rate(http_requests_total{route="/orders",status=~"5.."}[6h])) / sum(rate(http_requests_total{route="/orders"}[6h])) > (6 * 0.01))
+            (sum(rate(http_requests_total{method="POST",route="/orders",status=~"5.."}[6h])) / sum(rate(http_requests_total{method="POST",route="/orders"}[6h])) > (6 * 0.01))
             and
-            (sum(rate(http_requests_total{route="/orders",status=~"5.."}[30m])) / sum(rate(http_requests_total{route="/orders"}[30m])) > (6 * 0.01))
+            (sum(rate(http_requests_total{method="POST",route="/orders",status=~"5.."}[30m])) / sum(rate(http_requests_total{method="POST",route="/orders"}[30m])) > (6 * 0.01))
           for: 5m
           labels:
             severity: Critical
@@ -96,5 +96,21 @@ spec:
             app: shoplite
           annotations:
             summary: "Sustained POST /orders Error Budget Burn (6x)"
-            description: "POST /orders 99% SLO error budget burning at 6x over 6h and 30m."
+            description: "POST /orders 99% availability SLO error budget burning at 6x over 6h and 30m."
+            runbook_url: "https://github.com/mchowlader/shoplite-app/blob/main/monitoring/runbooks/slo-burn-rate.md"
+
+        - alert: LatencySLOBurnRateCritical
+          expr: >-
+            ((1 - (sum(rate(http_request_duration_seconds_bucket{method="POST",route="/orders",le="0.5"}[1h])) / sum(rate(http_request_duration_seconds_count{method="POST",route="/orders"}[1h])))) > (14.4 * 0.01))
+            and
+            ((1 - (sum(rate(http_request_duration_seconds_bucket{method="POST",route="/orders",le="0.5"}[5m])) / sum(rate(http_request_duration_seconds_count{method="POST",route="/orders"}[5m])))) > (14.4 * 0.01))
+          for: 2m
+          labels:
+            severity: Critical
+            tier: slo
+            burn_rate: "14.4x"
+            app: shoplite
+          annotations:
+            summary: "Rapid POST /orders Latency SLO Burn (>500ms at 14.4x)"
+            description: "More than 14.4% of POST /orders requests exceed 500ms over 1h and 5m, burning 99% latency SLO budget."
             runbook_url: "https://github.com/mchowlader/shoplite-app/blob/main/monitoring/runbooks/slo-burn-rate.md"

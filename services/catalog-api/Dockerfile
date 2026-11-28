@@ -11,8 +11,8 @@ RUN apk add --no-cache gcc musl-dev libpq-dev binutils
 COPY requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt && \
     find /install -type d -name '__pycache__' -exec rm -rf {} + && \
-    find /install -type d -name 'tests' -exec rm -rf {} + && \
-    find /install -name '*.so*' -exec strip --strip-unneeded {} + 2>/dev/null || true
+    find /install -type d -name 'tests' -exec rm -rf {} +
+RUN find /install -name '*.so*' -exec strip --strip-unneeded {} + 2>/dev/null || true
 
 FROM python:3.11-alpine AS runner
 WORKDIR /app

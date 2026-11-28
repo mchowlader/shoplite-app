@@ -24,3 +24,7 @@ ssh_private_key_path = "~/.ssh/shoplite-key.pem"
 
 budget_limit_usd = "20"
 alert_email      = "student@example.com"
+
+# Keyless GitHub Actions OIDC (set true on Personal AWS; keep false on restricted sandboxes)
+enable_github_oidc = true
+github_repository  = "mchowlader/shoplite-app"

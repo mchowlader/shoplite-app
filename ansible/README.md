@@ -20,9 +20,19 @@ ansible/
     └── hardening/       # Question 3 hardening (deploy/ops, setfacl, sshd, systemd backup, UFW)
 ```
 
-## Single-Command Execution (from Terminal 1 after `terraform apply`)
+## Standard Production Execution (from Terminal 1 after `terraform apply`)
 
 ```bash
-./run-ansible.sh check   # Syntax validation
-./run-ansible.sh all     # Full bootstrap, cluster init, CNI, Ingress, Storage, ArgoCD & kubeconfig fetch
+# 1. Verify all 3 nodes are Online in AWS SSM
+aws ssm describe-instance-information --region ap-southeast-1 \
+  --query "InstanceInformationList[].[InstanceId,PingStatus]" --output table
+
+# 2. Syntax validation & dry-run diff check
+ansible-playbook -i inventory/hosts.ini site.yml --syntax-check
+ansible-playbook -i inventory/hosts.ini playbook.yml --check --diff
+
+# 3. Full bootstrap, cluster init, CNI, Ingress, Storage, ArgoCD & kubeconfig fetch
+ansible-playbook -i inventory/hosts.ini site.yml
 ```
+
+*(Optional helper wrapper: `./run-ansible.sh [check|bootstrap|cluster|all]` automates SSM polling before calling `ansible-playbook`.)*

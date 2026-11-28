@@ -51,7 +51,7 @@ alertmanager:
     receivers:
       - name: "shoplite-webhook"
         webhook_configs:
-          - url: "http://127.0.0.1:5001/webhook"
+          - url: "http://alertmanager-webhook-receiver.monitoring.svc.cluster.local:5001/webhook"
             send_resolved: true
 
 nodeExporter:
